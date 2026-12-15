@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.mpl/
+frames/
+*.py[cod]
+*.log
+.env
+*.blend1

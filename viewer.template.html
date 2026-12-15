@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RouteBench | Robot simulation replay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eef7ff;background:#071624;font:16px/1.45 "Segoe UI",sans-serif}main{max-width:1260px;margin:auto;padding:3vw}
+header,nav,section,footer{display:flex;justify-content:space-between;gap:16px;align-items:center}
+header{border-bottom:1px solid #284561;padding-bottom:14px}strong{color:#57f3c0;font-size:24px}
+small,footer,p,label{color:#afc5da}h1{font-size:clamp(24px,3vw,40px);letter-spacing:-1px;margin:22px 0 6px}
+p{margin:0 0 22px}button,select{font:inherit;color:inherit;background:#102940;border:1px solid #375570;padding:8px 13px;border-radius:6px;cursor:pointer}
+button:hover,select:hover{border-color:#57f3c0}button#play{background:#57f3c0;color:#071624;font-weight:700;width:95px}
+nav{flex-wrap:wrap;margin:18px 0 24px}input{flex:1;min-width:80px;accent-color:#57f3c0;cursor:pointer}output{font:16px Consolas,monospace}
+section{align-items:stretch}article{flex:1;min-width:0;background:#0c2034;border:1px solid #203951;border-radius:10px;overflow:hidden}
+h2{margin:16px 16px 0;font-size:24px}article p{margin:1px 16px 15px;font-size:15px}
+canvas{display:block;width:100%;height:auto}dl{margin:12px 16px 18px;display:grid;grid-template-columns:1fr auto;gap:5px}
+dt{color:#9db4cd}dd{margin:0;font:16px/1.5 Consolas,monospace}footer{margin-top:17px;flex-wrap:wrap;font-size:14px}
+i{display:inline-block;height:11px;width:11px;border-radius:50%;background:#ff795e;margin:0 8px 0 0}
+@media(max-width:800px){section{flex-direction:column}header{flex-wrap:wrap}label{display:flex;align-items:center;gap:10px}nav{gap:8px}footer{margin-bottom:30px}}
+</style></head><body><main><header><strong>RouteBench</strong><label>Recorded scene &nbsp; <select id="scene"></select></label></header>
+<h1>One encounter, three decisions</h1><p>Each robot uses the same A* planner and stop rule. Scrub through the replay to compare how each model represents the moving obstacle.</p>
+<nav><button id="play">Play</button><button id="reset">Restart</button><input type="range" min="0" step=".001" id="time" aria-label="Simulation time"><output id="clock"></output>
+<select aria-label="Speed" id="rate"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></nav>
+<section id="cards"></section><footer><span><i></i>Moving obstacle &nbsp; ○ Goal &nbsp; · &nbsp; Grid spacing 1 m</span><span>Contact freezes that run. Times are recorded on a single PC.</span></footer>
+</main><script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id);
+const modes=['Snapshot','Forecast','Corridor'],colors=['#78aeff','#ffd474','#57f3c0'];
+const texts=['Current obstacle position','Predicted position in 1 second','Swept path over 1.6 seconds'];
+const scene=$('scene'), time=$('time'), play=$('play');
+for(const id of Object.keys(data.samples)){
+ const kind=data.rows.find(r=>r.id===id).kind;
+ scene.add(new Option(id.padStart(3,'0')+'  /  '+kind,id));
+}
+const cards=modes.map((mode,i)=>{
+ let card=document.createElement('article');
+ card.innerHTML='<h2 style="color:'+colors[i]+'">'+mode+'</h2><p>'+texts[i]+'</p><canvas width="864" height="432"></canvas><dl><dt>State</dt><dd></dd><dt>Run time</dt><dd></dd><dt>Last A* call</dt><dd></dd><dt>Applied plans</dt><dd></dd></dl>';
+ $('cards').append(card);
+ return {ctx:card.querySelector('canvas').getContext('2d'),fields:card.querySelectorAll('dd')};
+});
+let t=0,limit=0,playing=false,previous=0;
+function render(){
+ time.value=t;
+ $('clock').textContent=t.toFixed(2)+' / '+limit.toFixed(2)+' s';
+ cards.forEach(({ctx:g,fields,trace,record,log},i)=>{
+  let u=Math.min(t,+record.duration_s),j=trace.findIndex(r=>r[0]>=u);
+  if(j<0)j=trace.length-1;
+  const q=trace[j],p=trace[Math.max(0,j-1)],f=(u-p[0])/(q[0]-p[0]||1);
+  const [x,y,a,b]=[1,2,3,4].map(k=>p[k]+(q[k]-p[k])*f);
+  let done=u>=+record.duration_s;
+  let perf=log.filter(r=>r[2]<=u);
+  fields[0].textContent=done?record.outcome.toUpperCase():(q[5]?'HELD':perf.length?'MOVING':'PLANNING');
+  fields[0].style.color=done&&record.outcome==='contact'?'#ff795e':colors[i];
+  fields[1].textContent=u.toFixed(2)+' s';
+  fields[2].textContent=perf.length?perf.at(-1)[3].toFixed(3)+' ms':'—';
+  fields[3].textContent=perf.length;
+  g.setTransform(72,0,0,-72,0,432);g.fillStyle='#08182b';g.fillRect(0,0,12,6);
+  g.strokeStyle='#213954';g.lineWidth=.02;g.beginPath();
+  for(let k=0;k<=12;k++){g.moveTo(k,0);g.lineTo(k,6);g.moveTo(0,k);g.lineTo(12,k)}g.stroke();
+  function circle(x,y,r,c,fill=true){g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.lineWidth=.052;g.fillStyle=g.strokeStyle=c;if(fill)g.fill();else g.stroke()}
+  circle(11,3,.25,'white',false);
+  g.beginPath();g.moveTo(1,3);for(let k=0;k<j;k++)g.lineTo(trace[k][1],trace[k][2]);
+  g.lineTo(x,y);g.strokeStyle=colors[i];g.lineWidth=.085;g.stroke();
+  circle(x,y,.25,colors[i]);circle(x,y,.11,'#08182b');circle(a,b,.25,'#ff795e');
+ });
+}
+function pause(){playing=false;play.textContent='Play'}
+function select(){
+ pause();limit=0;
+ cards.forEach((card,i)=>{
+  card.trace=data.samples[scene.value][modes[i]];
+  card.record=data.rows.find(r=>r.id===scene.value&&r.policy===modes[i]);
+  card.log=data.timings.filter(r=>r[0]===scene.value&&r[1]===modes[i]);
+  limit=Math.max(limit,+card.record.duration_s);
+ });
+ time.max=limit;t=scene.value==='4'?Math.min(5.65,limit):0;render();
+}
+function step(now){
+ if(!playing)return;
+ t=Math.min(limit,t+(now-previous)*.001*Number($('rate').value));previous=now;
+ render();if(t>=limit)pause();else requestAnimationFrame(step)
+}
+play.onclick=()=>{if(playing)return pause();if(t>=limit)t=0;playing=true;play.textContent='Pause';previous=performance.now();requestAnimationFrame(step)};
+$('reset').onclick=()=>{pause();t=0;render()};time.oninput=()=>{pause();t=+time.value;render()};
+scene.onchange=select;if(data.samples['4'])scene.value='4';select();
+</script></body></html>

@@ -1,0 +1,1 @@
+{"seed": 8241, "scenes": 200, "cells_per_m": 6, "calibration_ms": {"4": 1.0222, "6": 1.9999500000000001, "8": 4.0985499999999995}, "system": "Windows", "machine": "AMD64", "python": "3.13.15", "numpy": "2.5.5"}
